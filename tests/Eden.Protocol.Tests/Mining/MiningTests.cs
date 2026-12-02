@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Eden.Data.Catalog;
+using Eden.Data.World.Characters;
 using Eden.Data.World.Combat;
 using Eden.Data.World.Inventory;
 using Eden.Data.World.Mining;
@@ -7,6 +9,7 @@ using Eden.Gameplay.Ammunition;
 using Eden.Gameplay.Characters;
 using Eden.Gameplay.Combat;
 using Eden.Gameplay.Contracts;
+using Eden.Gameplay.Corporations;
 using Eden.Gameplay.Docking;
 using Eden.Gameplay.Dogma;
 using Eden.Gameplay.Flight;
@@ -16,16 +19,20 @@ using Eden.Gameplay.Ships;
 using Eden.Gameplay.Skills;
 using Eden.Protocol.Docking;
 using Eden.Protocol.Flight;
+using Eden.Protocol.Gateway;
+using Eden.Protocol.Gateway.GoalContributions;
 using Eden.Protocol.Mining;
 using Eden.Protocol.PilotSessions;
 using Eden.Protocol.Serialization;
 using Eden.Protocol.Skills;
 using Eden.Protocol.Targeting;
+using Eden.Protocol.Tests.Alliances;
 using Eden.Protocol.Tests.Persistence;
 using Eden.World.Catalog;
 using Eden.World.Inventory;
 using Eden.World.Mining;
 using Eden.World.Runtime;
+using Eden.World.Runtime.Economy;
 using Eden.World.Skills;
 using Eden.World.Storage;
 using Eden.World.Thermal;
@@ -80,6 +87,53 @@ public sealed partial class MiningTests
             Assert.Equal(new(earned, 0), points.Observe(context.Pilot.PilotId));
             Assert.Empty(context.Notifications);
         }
+    }
+
+    [Fact]
+    public void MiningGoalProgressNotifiesAnotherActiveCorporationAccount()
+    {
+        using Fixture f = new(liveWorld: true, useTestClock: true);
+        int corporationId = AllianceCreationTests.Corporation(f.Db);
+        using (var action = f.Db.Services.GetRequiredService<LiveWorld>().Economy.Begin(TransactionParticipants.None))
+        {
+            action.Set<Pilot>().Find(AllianceCreationTests.Other)!.CorporationId = corporationId;
+            action.Commit();
+        }
+        var goals = f.Db.Services.GetRequiredService<ICorporationGoals>();
+        var goal = goals.Create(
+            new(1000001, AllianceCreationTests.Ceo),
+            new(
+                "Mine ore",
+                "Contribute ore to this corporation goal.",
+                100_000,
+                0,
+                ImmutableArray.CreateRange(new byte[] { 0x2a, 0x02, 0x0a, 0x00 }),
+                0,
+                null,
+                null,
+                null,
+                null
+            )
+        );
+        var bridge = f.Db.Services.GetRequiredService<IGatewayNoticeBridge>();
+        var gateway = f.Db.Services.GetRequiredService<GatewayRequests>();
+        using IDisposable memberStream = gateway.RegisterNoticeStream(1000002);
+        var (context, targeting, _, module) = f.Client();
+        var mining = new MiningHandler(f.Clock, f.Store, targeting, bridge);
+
+        Assert.Null(mining.CallWire(context, "dogmaIM", "Activate", [module, "miningLaser", Fixture.Asteroid, 0L]));
+        f.Clock.Milliseconds += 10_000;
+        mining.Advance(context);
+
+        IReadOnlyList<Notice> notices = gateway.DrainPendingNotices(1000002);
+        Assert.Equal(2, notices.Count);
+        Assert.All(notices, notice => Assert.Equal(checked((uint)corporationId), notice.TargetGroup.Corporation));
+        var contribution = Assert.Single(notices, notice => notice.Payload.Is(ContributedNotice.Descriptor));
+        var payload = contribution.Payload.Unpack<ContributedNotice>();
+        Assert.Equal(goal.Id, new Guid(payload.Goal.Uuid.Span, bigEndian: true));
+        Assert.Equal(checked((ulong)AllianceCreationTests.Ceo), payload.Contributor.Sequential);
+        Assert.True(payload.CurrentProgress > payload.PreviousProgress);
+        f.Disconnect(context);
     }
 
     [Fact]

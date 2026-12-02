@@ -1,0 +1,15 @@
+syntax = "proto3";
+package eve_public.goal.contribution.api;
+option csharp_namespace = "Eden.Protocol.Gateway.GoalContributions";
+
+import "corporation_goal.proto";
+import "public_character.proto";
+import "google/protobuf/timestamp.proto";
+
+message ContributedNotice {
+  google.protobuf.Timestamp timestamp = 1;
+  eve_public.character.Identifier contributor = 2;
+  eve_public.goal.Identifier goal = 3;
+  uint64 previous_progress = 4;
+  uint64 current_progress = 5;
+}

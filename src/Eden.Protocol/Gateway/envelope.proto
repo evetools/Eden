@@ -86,6 +86,7 @@ message Notice {
   message TargetGroup {
     oneof group {
       uint32 character = 4;
+      uint32 corporation = 5;
     }
   }
 }

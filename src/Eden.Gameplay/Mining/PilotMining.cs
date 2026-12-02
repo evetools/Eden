@@ -1,4 +1,5 @@
 using Eden.Gameplay.Ammunition;
+using Eden.Gameplay.Corporations;
 using Eden.Gameplay.Dogma;
 using Eden.Gameplay.Inventory;
 
@@ -43,7 +44,8 @@ public sealed record MiningYield(
     bool Depleted,
     bool CargoFull,
     Magazine? Crystal = null,
-    MiningHoldFill HoldFill = default
+    MiningHoldFill HoldFill = default,
+    IReadOnlyList<CorporationGoalProgressUpdate>? GoalProgress = null
 );
 
 public interface IPilotMining

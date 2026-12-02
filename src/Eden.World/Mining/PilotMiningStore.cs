@@ -8,6 +8,7 @@ using Eden.Gameplay.Ammunition;
 using Eden.Gameplay.Characters;
 using Eden.Gameplay.Combat;
 using Eden.Gameplay.Configuration;
+using Eden.Gameplay.Corporations;
 using Eden.Gameplay.Dogma;
 using Eden.Gameplay.Flight;
 using Eden.Gameplay.Inventory;
@@ -20,6 +21,7 @@ using Eden.World.Ammunition;
 using Eden.World.Catalog;
 using Eden.World.Characters;
 using Eden.World.Combat;
+using Eden.World.Corporations;
 using Eden.World.Fittings;
 using Eden.World.Inventory;
 using Eden.World.Market;
@@ -412,8 +414,19 @@ internal sealed partial class PilotMiningStore(WorldDatabase database, TimeProvi
             );
         }
         asteroid.Quantity -= (long)extracted + collected.Residue;
+        IReadOnlyList<CorporationGoalProgressUpdate> goalProgress = [];
         if (extracted + bonus > 0)
         {
+            goalProgress = CorporationMiningGoalProgress.Record(
+                world,
+                pilot.Id,
+                pilot.CorporationId,
+                asteroid.TypeId,
+                asteroid.SystemId,
+                laser.Family == MiningFamily.Gas,
+                checked((ulong)(extracted + bonus)),
+                now
+            );
             // Use the pinned reference quote, never player orders or the testing market price.
             var quote = MarketSnapshotCatalog.Quotes.GetValueOrDefault(asteroid.TypeId);
             decimal value = quote is null ? 0 : MarketValuationRules.EstimateIsk(quote.BuyCents, quote.SellCents) ?? 0;
@@ -459,7 +472,8 @@ internal sealed partial class PilotMiningStore(WorldDatabase database, TimeProvi
             depleted,
             collected.CargoFull,
             crystalState,
-            new(capacity, capacity - available + (extracted + bonus) * oreVolume)
+            new(capacity, capacity - available + (extracted + bonus) * oreVolume),
+            goalProgress
         );
     }
 

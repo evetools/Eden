@@ -3,6 +3,7 @@ using Eden.Gameplay.Corporations;
 using Eden.Gameplay.Docking;
 using Eden.Protocol.Gateway;
 using Eden.Protocol.Gateway.CharacterTitles.Api;
+using Eden.Protocol.Gateway.GoalContributions;
 using Eden.Protocol.Gateway.Plans;
 using Eden.Protocol.Gateway.PublicCharacter;
 using Eden.Protocol.Gateway.StargateLocks.Api;
@@ -42,6 +43,83 @@ public sealed class GatewayRequestsTests
     private const string SuppressionApi = "type.googleapis.com/eve_public.pirate.suppression.api.";
     private const string CorporationGoalApi = "type.googleapis.com/eve_public.corporationgoal.api.";
     private const string GoalApi = "type.googleapis.com/eve_public.goal.api.";
+
+    [Fact]
+    public void GameConnectionGoalNoticesReachTheAuthenticatedGatewayNoticeStream()
+    {
+        using TestWorld world = new();
+        var bridge = world.Services.GetRequiredService<IGatewayNoticeBridge>();
+        var gateway = world.Services.GetRequiredService<GatewayRequests>();
+        Guid goalId = Guid.NewGuid();
+        const long accountId = 1000001;
+        const long pilotId = AllianceCreationTests.Ceo;
+
+        bridge.Enqueue(
+            accountId,
+            pilotId,
+            new GoalTypes.ProgressedNotice
+            {
+                Goal = new() { Uuid = ByteString.CopyFrom(goalId.ToByteArray(bigEndian: true)) },
+                CurrentProgress = 42,
+            }
+        );
+        bridge.Enqueue(
+            accountId,
+            pilotId,
+            new ContributedNotice
+            {
+                Timestamp = Timestamp.FromDateTimeOffset(DateTimeOffset.UnixEpoch),
+                Contributor = new() { Sequential = checked((ulong)pilotId) },
+                Goal = new() { Uuid = ByteString.CopyFrom(goalId.ToByteArray(bigEndian: true)) },
+                PreviousProgress = 12,
+                CurrentProgress = 42,
+            }
+        );
+
+        var notices = gateway.DrainPendingNotices(accountId);
+        Assert.Equal(2, notices.Count);
+        Assert.All(notices, notice => Assert.Equal(checked((uint)pilotId), notice.TargetGroup.Character));
+        Assert.Equal(42ul, notices[0].Payload.Unpack<GoalTypes.ProgressedNotice>().CurrentProgress);
+        var contribution = notices[1].Payload.Unpack<ContributedNotice>();
+        Assert.Equal(12ul, contribution.PreviousProgress);
+        Assert.Equal(42ul, contribution.CurrentProgress);
+        Assert.Empty(gateway.DrainPendingNotices(accountId));
+        Assert.Empty(gateway.DrainPendingNotices(accountId + 1));
+    }
+
+    [Fact]
+    public void CorporationGoalProgressNoticesReachActiveMemberAccounts()
+    {
+        using TestWorld world = new();
+        var bridge = world.Services.GetRequiredService<IGatewayNoticeBridge>();
+        var gateway = world.Services.GetRequiredService<GatewayRequests>();
+        const long ownerAccount = 1000001;
+        const long memberAccount = 1000002;
+        const long inactiveAccount = 1000003;
+        const int corporationId = 98000001;
+        using IDisposable memberStream = gateway.RegisterNoticeStream(memberAccount);
+
+        bridge.EnqueueCorporation(
+            ownerAccount,
+            [ownerAccount, memberAccount, inactiveAccount],
+            corporationId,
+            new ContributedNotice
+            {
+                Contributor = new() { Sequential = AllianceCreationTests.Ceo },
+                Goal = new() { Uuid = ByteString.CopyFrom(Guid.NewGuid().ToByteArray(bigEndian: true)) },
+                PreviousProgress = 12,
+                CurrentProgress = 42,
+            }
+        );
+
+        Notice ownerNotice = Assert.Single(gateway.DrainPendingNotices(ownerAccount));
+        Notice memberNotice = Assert.Single(gateway.DrainPendingNotices(memberAccount));
+        Assert.Equal(checked((uint)corporationId), ownerNotice.TargetGroup.Corporation);
+        Assert.Equal(checked((uint)corporationId), memberNotice.TargetGroup.Corporation);
+        Assert.Equal(0u, memberNotice.TargetGroup.Character);
+        Assert.Equal(42ul, memberNotice.Payload.Unpack<ContributedNotice>().CurrentProgress);
+        Assert.Empty(gateway.DrainPendingNotices(inactiveAccount));
+    }
 
     [Fact]
     public void KnownUnimplementedAndUnknownClientRequestTypesKeepTheSameGatewayError()

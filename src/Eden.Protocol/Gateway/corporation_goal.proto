@@ -117,3 +117,19 @@ message OrganizationPayload {
     CharacterIdentifierPayload character = 2;
   }
 }
+
+message Quantity {
+  uint64 total = 1;
+  uint64 redeemed = 2;
+}
+
+message Earning {
+  Quantity quantity = 1;
+}
+
+message ContributorSummary {
+  CharacterIdentifierPayload contributor = 1;
+  uint64 progress = 2;
+  Identifier goal = 3;
+  repeated Earning earnings = 4;
+}

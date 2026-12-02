@@ -41,7 +41,19 @@ public sealed record CorporationGoal(
     ulong? ContributionLimit,
     double? Multiplier,
     CorporationGoalState State,
-    long? FinishedAt
+    long? FinishedAt,
+    Dictionary<long, ulong>? Contributors = null
+);
+
+public sealed record CorporationGoalProgressUpdate(
+    Guid GoalId,
+    int CorporationId,
+    ulong PreviousProgress,
+    ulong CurrentProgress,
+    ulong PreviousContributorProgress,
+    ulong CurrentContributorProgress,
+    bool Completed,
+    IReadOnlyList<long> MemberAccountIds
 );
 
 public interface ICorporationGoals

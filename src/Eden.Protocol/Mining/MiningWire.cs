@@ -1,3 +1,4 @@
+using System;
 using Eden.Gameplay.Mining;
 using Eden.Protocol.PilotSessions;
 

@@ -161,41 +161,66 @@ internal sealed class NoticeStream(GatewayRequests requests, IGatewayAuthenticat
         }
         async Task Publish()
         {
-            using (operations?.Begin())
+            long? subscribedAccount = null;
+            IDisposable? noticeSubscription = null;
+            void UpdateNoticeSubscription(long? accountId)
             {
-                if (authentication.Account(authorization) is long account)
+                if (subscribedAccount == accountId)
                 {
-                    _ = requests.UserLicenseNotice(account, licenseNotices);
+                    return;
+                }
+                noticeSubscription?.Dispose();
+                noticeSubscription = accountId is long account ? requests.RegisterNoticeStream(account) : null;
+                subscribedAccount = accountId;
+            }
+
+            try
+            {
+                using (operations?.Begin())
+                {
+                    long? account = authentication.Account(authorization);
+                    UpdateNoticeSubscription(account);
+                    if (account is long authenticatedAccount)
+                    {
+                        _ = requests.UserLicenseNotice(authenticatedAccount, licenseNotices);
+                    }
+                }
+
+                while (await timer.WaitForNextTickAsync(stopping.Token))
+                {
+                    using var operation = operations?.Begin();
+                    long? authenticatedAccount = authentication.Account(authorization);
+                    UpdateNoticeSubscription(authenticatedAccount);
+                    if (authenticatedAccount is not long account)
+                    {
+                        skinNotices = new();
+                        plexNotices = new();
+                        licenseNotices = new();
+                        continue;
+                    }
+                    foreach (
+                        var notice in requests
+                            .DrainPendingNotices(account)
+                            .Concat(requests.SovereigntyNotices(account))
+                            .Concat(requests.FactionActivityNotices(account))
+                            .Concat(requests.ShipSkinNotices(account, skinNotices))
+                    )
+                    {
+                        await output.WriteAsync(notice, stopping.Token);
+                    }
+                    if (requests.PlexBalanceNotice(account, plexNotices) is { } plexNotice)
+                    {
+                        await output.WriteAsync(plexNotice, stopping.Token);
+                    }
+                    if (requests.UserLicenseNotice(account, licenseNotices) is { } licenseNotice)
+                    {
+                        await output.WriteAsync(licenseNotice, stopping.Token);
+                    }
                 }
             }
-            while (await timer.WaitForNextTickAsync(stopping.Token))
+            finally
             {
-                using var operation = operations?.Begin();
-                if (authentication.Account(authorization) is not long account)
-                {
-                    skinNotices = new();
-                    plexNotices = new();
-                    licenseNotices = new();
-                    continue;
-                }
-                foreach (
-                    var notice in requests
-                        .DrainPendingNotices(account)
-                        .Concat(requests.SovereigntyNotices(account))
-                        .Concat(requests.FactionActivityNotices(account))
-                        .Concat(requests.ShipSkinNotices(account, skinNotices))
-                )
-                {
-                    await output.WriteAsync(notice, stopping.Token);
-                }
-                if (requests.PlexBalanceNotice(account, plexNotices) is { } plexNotice)
-                {
-                    await output.WriteAsync(plexNotice, stopping.Token);
-                }
-                if (requests.UserLicenseNotice(account, licenseNotices) is { } licenseNotice)
-                {
-                    await output.WriteAsync(licenseNotice, stopping.Token);
-                }
+                noticeSubscription?.Dispose();
             }
         }
         Task receive = Receive(),
