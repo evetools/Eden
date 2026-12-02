@@ -39,6 +39,8 @@ public sealed class WorldImporter : IDisposable
 
     public Task ImportCharacterAsync(
         long accountId,
+        long esiCharacterId,
+        long pilotId,
         EsiModels.Character character,
         EsiModels.CharacterAttributes attributes,
         EsiModels.Wallet wallet,
@@ -74,25 +76,43 @@ public sealed class WorldImporter : IDisposable
                 throw new InvalidDataException($"Account {accountId} does not exist in the world.");
             }
 
-            // Enmax character slot limit (Eden allows 3 characters per account).
+            // Enforce character slot limit (Eden allows 3 characters per account).
             int existingPilots = world.Pilots.Count(p => p.AccountId == accountId);
-            if (existingPilots >= ICharacterCreation.Slots)
+            bool accountHasRoom = existingPilots < ICharacterCreation.Slots;
+            bool isRemapping = pilotId != esiCharacterId;
+
+            // If the account is full, only a pilot-ID remap can proceed (reusing an
+            // existing pilot slot under a different identity).
+            if (!accountHasRoom && !isRemapping)
             {
                 throw new InvalidDataException(
-                    $"Account {accountId} already has {existingPilots} characters (maximum {ICharacterCreation.Slots}).");
+                    $"Account {accountId} already has {existingPilots} characters " +
+                    $"(maximum {ICharacterCreation.Slots}). Use --esi-target-pilot-id to remap.");
             }
 
-            long pilotId = character.CharacterId;
+            // Check if the ESI character ID already exists under a different account.
+            var existingEsiPilot = world.Pilots.Find(esiCharacterId);
+            if (existingEsiPilot is not null && existingEsiPilot.AccountId != accountId)
+            {
+                if (!isRemapping)
+                {
+                    throw new InvalidDataException(
+                        $"ESI character {esiCharacterId} already exists under account " +
+                        $"{existingEsiPilot.AccountId}. Use --esi-target-pilot-id to remap to a different pilot ID.");
+                }
+                // When remapping, the ESI ID collision is irrelevant; we use pilotId instead.
+            }
 
-            // Check the pilot ID isn't already used by another account.
-            var existingPilot = world.Pilots.Find(pilotId);
-            if (existingPilot is not null && existingPilot.AccountId != accountId)
+            // Check if the target pilot ID is already in use by a different account.
+            var existingTargetPilot = world.Pilots.Find(pilotId);
+            if (existingTargetPilot is not null && existingTargetPilot.AccountId != accountId)
             {
                 throw new InvalidDataException(
-                    $"Character {pilotId} already exists under account {existingPilot.AccountId}.");
+                    $"Target pilot ID {pilotId} already exists under account " +
+                    $"{existingTargetPilot.AccountId}.");
             }
 
-            // Upsert Pilot (associate with the specified account).
+            // Upsert Pilot (associate with the specified account, using pilotId as the key).
             UpsertPilot(world, pilotId, accountId, character);
 
             // Upsert CharacterSheet.

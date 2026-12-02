@@ -13,6 +13,7 @@ internal static class Program
     private const string ClientSecretOption = "--esi-client-secret";
     private const string RefreshTokenOption = "--esi-refresh-token";
     private const string CharacterIdOption = "--esi-character-id";
+    private const string TargetPilotIdOption = "--esi-target-pilot-id";
     private const string InteractiveOption = "--esi-interactive";
     private const string DryRunOption = "--dry-run";
     private const string ReportOutputOption = "--esi-report-output";
@@ -43,12 +44,17 @@ internal static class Program
         string? clientSecret = Value(args, ClientSecretOption);
         string? refreshToken = Value(args, RefreshTokenOption);
         string? characterIdArg = Value(args, CharacterIdOption);
+        string? targetPilotIdArg = Value(args, TargetPilotIdOption);
         bool interactive = ContainsOption(args, InteractiveOption);
         bool dryRun = ContainsOption(args, DryRunOption);
         string? reportOutput = Value(args, ReportOutputOption);
 
         long? characterId = characterIdArg is not null && long.TryParse(characterIdArg, out long parsed)
             ? parsed
+            : null;
+
+        long? targetPilotId = targetPilotIdArg is not null && long.TryParse(targetPilotIdArg, out long targetParsed)
+            ? targetParsed
             : null;
 
         if (interactive && clientId is null)
@@ -65,7 +71,7 @@ internal static class Program
 
         try
         {
-            RunImport(worldPath, accountId, clientId, clientSecret, refreshToken, interactive, characterId, dryRun, reportOutput);
+            RunImport(worldPath, accountId, clientId, clientSecret, refreshToken, interactive, characterId, targetPilotId, dryRun, reportOutput);
             return 0;
         }
         catch (Exception ex)
@@ -83,6 +89,7 @@ internal static class Program
         string? refreshToken,
         bool interactive,
         long? characterId,
+        long? targetPilotId,
         bool dryRun,
         string? reportOutput)
     {
@@ -121,7 +128,7 @@ internal static class Program
             Console.WriteLine();
 
             using WorldImporter importer = new(database, catalog, new ImportReport(), dryRun);
-            ImportCharacters(importer, accountId, token.AccessToken, characterId, dryRun, reports);
+            ImportCharacters(importer, accountId, token.AccessToken, characterId, targetPilotId, dryRun, reports);
         }
         else
         {
@@ -131,7 +138,7 @@ internal static class Program
             Console.WriteLine();
 
             using WorldImporter importer = new(database, catalog, new ImportReport(), dryRun);
-            ImportCharacters(importer, accountId, token.AccessToken, characterId, dryRun, reports);
+            ImportCharacters(importer, accountId, token.AccessToken, characterId, targetPilotId, dryRun, reports);
         }
 
         // Write reports.
@@ -165,6 +172,7 @@ internal static class Program
         long accountId,
         string accessToken,
         long? characterId,
+        long? targetPilotId,
         bool dryRun,
         List<ImportReport> reports)
     {
@@ -175,7 +183,7 @@ internal static class Program
                 "ESI OAuth tokens are bound to one character; there is no character list endpoint.");
         }
 
-        ImportSingleCharacter(importer, accountId, accessToken, characterId.Value, dryRun, reports);
+        ImportSingleCharacter(importer, accountId, accessToken, characterId.Value, targetPilotId, dryRun, reports);
     }
 
     private static void ImportSingleCharacter(
@@ -183,6 +191,7 @@ internal static class Program
         long accountId,
         string accessToken,
         long characterId,
+        long? targetPilotId,
         bool dryRun,
         List<ImportReport> reports)
     {
@@ -203,6 +212,11 @@ internal static class Program
                 return;
             }
             report.CharacterName = character.Name;
+
+            // Determine the Eden pilot ID to use. If a target pilot ID is provided,
+            // it remaps the ESI character ID to avoid collisions. Otherwise the ESI
+            // character ID is used directly as the Eden pilot ID.
+            long pilotId = targetPilotId ?? characterId;
 
             // 2. Attributes
             EsiModels.CharacterAttributes? attributes = client.GetWithETag<EsiModels.CharacterAttributes>($"/characters/{characterId}/attributes/").GetAwaiter().GetResult()
@@ -250,6 +264,8 @@ internal static class Program
 
             importer.ImportCharacterAsync(
                 accountId: accountId,
+                esiCharacterId: characterId,
+                pilotId: pilotId,
                 character,
                 attributes,
                 wallet,
@@ -356,5 +372,8 @@ internal static class Program
         Console.WriteLine("Optional:");
         Console.WriteLine("  --dry-run                    Validate without writing to the database.");
         Console.WriteLine("  --esi-report-output <path>   Write the import report as JSON to this file.");
+        Console.WriteLine("  --esi-target-pilot-id <id>   Collision remapping: use this Eden pilot ID instead of");
+        Console.WriteLine("                               the ESI character ID when the ESI ID would collide with");
+        Console.WriteLine("                               an existing Eden pilot or the account is full.");
     }
 }
