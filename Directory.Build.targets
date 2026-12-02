@@ -28,6 +28,10 @@
         Include="Eden.Gameplay;Eden.Infrastructure;Eden.Modding;Eden.Protocol"
         Condition="'$(MSBuildProjectName)' == 'Eden.Benchmarks'"
       />
+      <_AllowedEdenReference
+        Include="Eden.Data;Eden.Gameplay;Eden.Infrastructure;Eden.Modding;Eden.World"
+        Condition="'$(MSBuildProjectName)' == 'EsiCharacterImport'"
+      />
       <_ForbiddenEdenReference Include="@(ProjectReference->'%(Filename)')" />
       <_ForbiddenEdenReference Remove="@(_AllowedEdenReference)" />
     </ItemGroup>
