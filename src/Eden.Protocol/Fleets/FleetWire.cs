@@ -49,7 +49,7 @@ internal sealed record FleetCompositionReply(FleetCompositionMember Member) : Bl
         );
 }
 
-internal sealed record FleetMemberReply(FleetMember Member) : BlueModel
+internal sealed record FleetMemberReply(FleetMember Member, long FleetId) : BlueModel
 {
     internal static BlueInstance OptOuts(FleetMember member) =>
         new(
@@ -67,6 +67,7 @@ internal sealed record FleetMemberReply(FleetMember Member) : BlueModel
             "util.KeyVal",
             new Dictionary<string, object?>
             {
+                ["fleetID"] = FleetId,
                 ["charID"] = Member.Pilot.Id,
                 ["characterID"] = Member.Pilot.Id,
                 ["corpID"] = Member.Pilot.CorporationId,
@@ -117,7 +118,7 @@ internal sealed record FleetInitReply(CooperativeFleet Fleet) : BlueModel
             new Dictionary<string, object?>
             {
                 ["fleetID"] = Fleet.Id,
-                ["members"] = Fleet.Members.ToDictionary(m => m.Pilot.Id, m => (object?)new FleetMemberReply(m)),
+                ["members"] = Fleet.Members.ToDictionary(m => m.Pilot.Id, m => (object?)new FleetMemberReply(m, Fleet.Id)),
                 ["wings"] = new FleetWingsReply(Fleet.Wings),
                 ["options"] = new FleetOptionsReply(Fleet.Options),
                 ["motd"] = Fleet.Motd,
@@ -139,9 +140,9 @@ internal sealed record FleetInvitationRejectedNotification(long PilotId, FleetIn
     public override object?[] Arguments => [PilotId, (int?)Reason];
 }
 
-internal sealed record FleetJoinNotification(FleetMember Member) : FleetNotification("OnFleetJoin")
+internal sealed record FleetJoinNotification(long FleetId, FleetMember Member) : FleetNotification("OnFleetJoin")
 {
-    public override object?[] Arguments => [new FleetMemberReply(Member)];
+    public override object?[] Arguments => [new FleetMemberReply(Member, FleetId)];
 }
 
 internal sealed record FleetLeaveNotification(long PilotId) : FleetNotification("OnFleetLeave")

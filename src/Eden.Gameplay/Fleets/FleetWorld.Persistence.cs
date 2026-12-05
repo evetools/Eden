@@ -67,7 +67,36 @@ public sealed partial class FleetWorld
         ActivateFleet(fleet, now);
         MarkPersistentChange();
         _events[actor].Clear();
-        Queue(actor, fleet.Id, new FleetEvent.Joined(fleet.Members[actor]));
+        // Notify every fleet member (including the returning pilot) that membership resumed.
+        // A returning pilot must be visible to the rest of the fleet after a relog, matching
+        // the publish behavior used when a pilot first joins.
+        Publish(fleet, new FleetEvent.Joined(fleet.Members[actor]));
+    }
+
+    /// <summary>
+    /// Offers a relogging pilot a re-join invitation with auto-accept, so the client's
+    /// AcceptInvite path re-binds @fleet:<id> (reseating fleetSvc.fleet). Returns false when
+    /// there is no other fleet member who can act as inviter (single-member fleet).
+    /// </summary>
+    private bool OfferRejoinInvitation(Fleet fleet, long actor, FleetPlacement placement, long now)
+    {
+        // Prefer the boss as inviter (they can place anyone), then any commander+.
+        // The relogging pilot may invite themselves if they are the boss.
+        long inviterId = fleet.Members.Values
+            .Where(m => m.Placement.Role >= FleetRole.SquadCommander)
+            .OrderByDescending(m => (m.Job & FleetRules.BossJob) != 0)
+            .ThenBy(m => m.Pilot.Id)
+            .Select(m => m.Pilot.Id)
+            .FirstOrDefault();
+
+        if (inviterId == 0)
+        {
+            return false;
+        }
+
+        long expires = checked(now + FleetRules.InvitationLifetime.Ticks);
+        SetInvitation(fleet, inviterId, actor, placement, expires, fromAdvert: false, autoAccept: true);
+        return true;
     }
 
     private void ActivateFleet(Fleet fleet, long now)

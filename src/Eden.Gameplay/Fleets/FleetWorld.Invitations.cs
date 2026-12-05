@@ -72,11 +72,22 @@ public sealed partial class FleetWorld
 
     private FleetDelivery? TakeInvitationDelivery(long target, long now)
     {
-        if (Identity(target) is null && CurrentInvitation(target, now) is { } invitation && _promptedInvitations.Add(target))
+        if (CurrentInvitation(target, now) is not { } invitation || !_promptedInvitations.Add(target))
         {
-            return new(invitation.FleetId, new FleetEvent.Invitation(invitation.FleetId, invitation.InviterId, invitation.AutoAccept));
+            return null;
         }
-        return null;
+        // Normal invitations are only delivered to pilots not already in a fleet.
+        if (Identity(target) is not null)
+        {
+            // A re-join invitation (auto-accepted, same fleet) lets a relogging pilot
+            // reseat the client's fleet binding without leaving the fleet first.
+            if (Identity(target)?.FleetId == invitation.FleetId && invitation.AutoAccept)
+            {
+                return new(invitation.FleetId, new FleetEvent.Invitation(invitation.FleetId, invitation.InviterId, invitation.AutoAccept));
+            }
+            return null;
+        }
+        return new(invitation.FleetId, new FleetEvent.Invitation(invitation.FleetId, invitation.InviterId, invitation.AutoAccept));
     }
 
     private IReadOnlyList<FleetInvitation> CaptureInvitations() => _invitations.Values.OrderBy(invitation => invitation.TargetId).ToArray();

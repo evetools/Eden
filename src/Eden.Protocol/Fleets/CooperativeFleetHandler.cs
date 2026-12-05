@@ -104,7 +104,13 @@ internal sealed partial class CooperativeFleetHandler(
             switch (value)
             {
                 case FleetEvent.Invitation invite:
-                    if (identity is null && fleets.CanBind(pilot.PilotId, invite.FleetId))
+                    if (invite.AutoAccept && fleets.Identity(pilot.PilotId) is { } id && id.FleetId == invite.FleetId)
+                    {
+                        // Re-join invite for a relogging pilot: send OnFleetInvite so the client's
+                        // AcceptInvite path re-seats fleetSvc.fleet.
+                        context.Notifications.Add(new FleetInviteNotification(invite.FleetId, invite.InviterId, invite.AutoAccept));
+                    }
+                    else if (identity is null && fleets.CanBind(pilot.PilotId, invite.FleetId))
                     {
                         context.Notifications.Add(new FleetInviteNotification(invite.FleetId, invite.InviterId, invite.AutoAccept));
                     }
@@ -113,7 +119,7 @@ internal sealed partial class CooperativeFleetHandler(
                     context.Notifications.Add(new FleetInvitationRejectedNotification(rejected.PilotId, rejected.Reason));
                     break;
                 case FleetEvent.Joined joined:
-                    context.Notifications.Add(new FleetJoinNotification(joined.Member));
+                    context.Notifications.Add(new FleetJoinNotification(delivery.FleetId, joined.Member));
                     if (joined.Member.Pilot.Id == pilot.PilotId)
                     {
                         _sentTags = null;
@@ -202,7 +208,7 @@ internal sealed partial class CooperativeFleetHandler(
                 case FleetEvent.Resync resync:
                     _sentTags = null;
                     context.Notifications.Add(
-                        resync.Member is null ? new FleetLeaveNotification(pilot.PilotId) : new FleetJoinNotification(resync.Member)
+                        resync.Member is null ? new FleetLeaveNotification(pilot.PilotId) : new FleetJoinNotification(delivery.FleetId, resync.Member)
                     );
                     break;
             }
@@ -609,7 +615,7 @@ internal sealed partial class CooperativeFleetHandler(
                 case ("GetWings", []):
                     return new FleetWingsReply(fleet.Wings);
                 case ("GetMembers", []):
-                    return new BlueMap<long, FleetMemberReply>(fleet.Members.ToDictionary(m => m.Pilot.Id, m => new FleetMemberReply(m)));
+                    return new BlueMap<long, FleetMemberReply>(fleet.Members.ToDictionary(m => m.Pilot.Id, m => new FleetMemberReply(m, id)));
                 case ("GetFleetComposition", []):
                     return new BlueList<FleetCompositionReply>(
                         fleets.Composition(actor, id).Select(row => new FleetCompositionReply(row)).ToArray()

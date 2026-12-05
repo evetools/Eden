@@ -88,10 +88,18 @@ public sealed partial class FleetWorld(long seed)
         if (Identity(pilot.Id) is { } current)
         {
             var fleet = _fleets[current.FleetId];
-            fleet.Members[pilot.Id] = fleet.Members[pilot.Id] with { Pilot = pilot };
+            var savedMember = fleet.Members[pilot.Id];
+            fleet.Members[pilot.Id] = savedMember with { Pilot = pilot };
             if (!wasOnline)
             {
+                ClearDisconnect(pilot.Id);
+                // Notify all fleet members immediately that the pilot returned.
                 ResumeMembership(fleet, pilot.Id, now);
+                // Offer an auto-accepted re-join invite so the client re-binds
+                // @fleet:<id> (reseats fleetSvc.fleet). The client's AcceptInvite
+                // path runs Accept()->Add(), which re-establishes identity and
+                // republishes Joined (harmless duplicate).
+                OfferRejoinInvitation(fleet, pilot.Id, savedMember.Placement, now);
             }
             else if (newOwner)
             {
@@ -283,7 +291,7 @@ public sealed partial class FleetWorld(long seed)
         {
             RemoveJoinRequest(other, member.Pilot.Id);
         }
-        fleet.Members.Add(member.Pilot.Id, member);
+        fleet.Members[member.Pilot.Id] = member;
         MarkPersistentChange();
         var membership = new FleetMembership(fleet.Id, checked(++_membershipVersion));
         _memberships[member.Pilot.Id] = membership;
@@ -481,9 +489,9 @@ public sealed partial class FleetWorld(long seed)
             CurrentInvitation(actor, now) is not { } invitation
             || invitation.FleetId != fleetId
             || !_fleets.TryGetValue(fleetId, out var fleet)
-            || Identity(actor) is not null
+            || (Identity(actor) is { } currentIdentity && currentIdentity.FleetId != fleetId)
             || !_online.TryGetValue(actor, out var pilot)
-            || fleet.Members.Count >= fleet.MaximumSize
+            || (!fleet.Members.ContainsKey(actor) && fleet.Members.Count >= fleet.MaximumSize)
         )
         {
             throw new InvalidDataException("This fleet invitation is no longer valid.");
